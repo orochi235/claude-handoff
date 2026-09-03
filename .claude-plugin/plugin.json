@@ -1,0 +1,10 @@
+{
+  "name": "handoff",
+  "description": "Carry work across a /clear: stage a handoff before clearing, and the next session in that directory wakes up holding it",
+  "version": "0.1.0",
+  "author": { "name": "orochi235" },
+  "homepage": "https://github.com/orochi235/claude-handoff",
+  "repository": "https://github.com/orochi235/claude-handoff",
+  "license": "MIT",
+  "keywords": ["handoff", "context", "session", "continuity", "hooks"]
+}
