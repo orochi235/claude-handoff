@@ -1,14 +1,20 @@
 {
   "name": "claude-handoff",
   "description": "Session continuity for Claude Code",
-  "owner": { "name": "orochi235" },
+  "owner": {
+    "name": "Michael Baker",
+    "email": "contact@michaelbaker.tech"
+  },
   "plugins": [
     {
       "name": "handoff",
       "description": "Carry work across a /clear: stage a handoff before clearing, and the next session in that directory wakes up holding it",
       "version": "0.1.0",
       "source": "./",
-      "author": { "name": "orochi235" }
+      "author": {
+        "name": "Michael Baker",
+        "email": "contact@michaelbaker.tech"
+      }
     }
   ]
 }
