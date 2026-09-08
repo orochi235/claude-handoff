@@ -40,6 +40,10 @@ recomputes it — `git log --oneline @{u}..HEAD` beats any number you could writ
 $CLAUDE_CONFIG_DIR/handoff/<cwd with / replaced by ->.json
 ```
 
+Only `/` becomes `-`; a dot stays a dot. Copying the name of the session's `projects/`
+directory instead gets it wrong on every worktree — that naming collapses `.` as well, so
+`.claude-worktrees` appears there as `-claude-worktrees`.
+
 `$CLAUDE_CONFIG_DIR` defaults to `~/.claude`. For a session in `/Users/ada/src/widget` that is
 `~/.claude/handoff/-Users-ada-src-widget.json`, holding:
 
