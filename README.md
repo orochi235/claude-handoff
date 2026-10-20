@@ -39,6 +39,16 @@ two optional strings:
 Both map to fields Claude Code's `SessionStart` hook output already supports. The plugin is a
 convention on top of a native mechanism, not a workaround.
 
+**A `UserPromptSubmit` hook** that tells Claude to offer a handoff once the context window is 70%
+full, then stays quiet for 15 minutes. It infers the window (200k or 1M) from the largest context
+the session has carried, since nothing records it. `HANDOFF_CONTEXT_FRACTION` moves the trigger;
+`HANDOFF_CONTEXT_THRESHOLD` sets an absolute token count instead.
+
+**A statusline badge** (`bin/statusline-handoff.sh`). `⏏` means a handoff is staged, so the next
+clear resumes from it; `⏻` means there is nothing to carry — nothing staged and the tracked tree is
+clean. A plugin cannot set your statusline, so point `statusLine` in `settings.json` at the script
+in the installed plugin, or lift the lines under `--- the badges ---` into the statusline you have.
+
 ## What makes a handoff worth reading
 
 The skill carries the rules, but two are worth stating up front, because they are what separates a
