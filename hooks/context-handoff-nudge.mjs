@@ -16,13 +16,15 @@
  * `$CLAUDE_CONFIG_DIR/context-reminder-state.json` keyed by session_id.
  *
  * The threshold is a fraction of the session's context window, not a flat
- * number: 250k is a quarter of a 1M window and more than a 200k one. The
- * window is inferred from the largest context the session has carried,
- * because nothing records it — the model id reads the same for a 1M session
- * and a 200k one. The cost is one early warning before a long-context
- * session first outgrows the small window.
+ * number. Nothing records the window — the model id reads the same for a 1M
+ * session and a 200k one — so it is taken as 1M until the session proves
+ * otherwise: an automatic compaction records how full the context was when
+ * it fired, and that is the real ceiling, so the latest one becomes the
+ * window. A guess of 200k nags a long-context session from its first hour.
  *
  * Env:
+ *   HANDOFF_NUDGE              set to `off` to silence this hook entirely
+ *   HANDOFF_CONTEXT_WINDOW     the window in tokens, when you know it
  *   HANDOFF_CONTEXT_FRACTION   how full before warning (default 0.7)
  *   HANDOFF_CONTEXT_THRESHOLD  absolute token override; skips the fraction
  *   HANDOFF_HOOK_DEBUG         if set, append parse errors to
@@ -37,13 +39,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const DEFAULT_FRACTION = 0.7;
-/** The windows worth telling apart, smallest first. */
-const WINDOWS = [200_000, 1_000_000];
-
-/** The smallest window that could have held what this session has carried. */
-function windowFor(peak) {
-  return WINDOWS.find((w) => peak <= w) ?? WINDOWS[WINDOWS.length - 1];
-}
+const DEFAULT_WINDOW = 1_000_000;
 const WARN_COOLDOWN_MS = 15 * 60 * 1000;
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const STATE_PATH = path.join(CONFIG_DIR, 'context-reminder-state.json');
@@ -52,6 +48,7 @@ const STATE_PATH = path.join(CONFIG_DIR, 'context-reminder-state.json');
 const STATE_PRUNE_MS = 24 * 60 * 60 * 1000;
 
 async function main() {
+  if (process.env.HANDOFF_NUDGE === 'off') return;
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   if (!raw.trim()) return;
@@ -68,8 +65,8 @@ async function main() {
 
   const measured = await estimateContextTokens(transcriptPath);
   if (measured === null) return;
-  const { tokens, peak } = measured;
-  const window = windowFor(peak);
+  const { tokens, compactedAt } = measured;
+  const window = Number(process.env.HANDOFF_CONTEXT_WINDOW) || compactedAt || DEFAULT_WINDOW;
   const fraction = Number(process.env.HANDOFF_CONTEXT_FRACTION) || DEFAULT_FRACTION;
   const threshold =
     Number(process.env.HANDOFF_CONTEXT_THRESHOLD) || Math.round(window * fraction);
@@ -108,8 +105,8 @@ async function main() {
 }
 
 /**
- * The context the last assistant turn carried, and the largest any turn in
- * the session has carried — the peak is what says how big the window is.
+ * The context the last assistant turn carried, and how full the context was
+ * when the latest automatic compaction fired, if one has.
  * Returns null if no usage record is found.
  */
 async function estimateContextTokens(transcriptPath) {
@@ -120,13 +117,18 @@ async function estimateContextTokens(transcriptPath) {
     return null;
   }
   let tokens = null;
-  let peak = 0;
+  let compactedAt = null;
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     let rec;
     try {
       rec = JSON.parse(line);
     } catch {
+      continue;
+    }
+    if (rec?.subtype === 'compact_boundary') {
+      const meta = rec.compactMetadata;
+      if (meta?.trigger === 'auto' && Number(meta.preTokens) > 0) compactedAt = Number(meta.preTokens);
       continue;
     }
     if (rec?.type !== 'assistant') continue;
@@ -136,9 +138,8 @@ async function estimateContextTokens(transcriptPath) {
     const cacheCreate = Number(usage.cache_creation_input_tokens) || 0;
     const cacheRead = Number(usage.cache_read_input_tokens) || 0;
     tokens = input + cacheCreate + cacheRead;
-    if (tokens > peak) peak = tokens;
   }
-  return tokens === null ? null : { tokens, peak };
+  return tokens === null ? null : { tokens, compactedAt };
 }
 
 async function loadState() {

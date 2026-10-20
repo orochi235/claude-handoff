@@ -40,9 +40,10 @@ Both map to fields Claude Code's `SessionStart` hook output already supports. Th
 convention on top of a native mechanism, not a workaround.
 
 **A `UserPromptSubmit` hook** that tells Claude to offer a handoff once the context window is 70%
-full, then stays quiet for 15 minutes. It infers the window (200k or 1M) from the largest context
-the session has carried, since nothing records it. `HANDOFF_CONTEXT_FRACTION` moves the trigger;
-`HANDOFF_CONTEXT_THRESHOLD` sets an absolute token count instead.
+full, then stays quiet for 15 minutes. Nothing records the window, so it assumes 1M until an automatic
+compaction shows the real ceiling, and uses that from then on. `HANDOFF_CONTEXT_WINDOW` states the
+window outright, `HANDOFF_CONTEXT_FRACTION` moves the trigger, `HANDOFF_CONTEXT_THRESHOLD` sets an
+absolute token count instead, and `HANDOFF_NUDGE=off` silences it.
 
 **A statusline badge** (`bin/statusline-handoff.sh`). `⏏` means a handoff is staged, so the next
 clear resumes from it; `⏻` means there is nothing to carry — nothing staged and the tracked tree is
