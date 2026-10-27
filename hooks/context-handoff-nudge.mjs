@@ -16,11 +16,10 @@
  * `$CLAUDE_CONFIG_DIR/context-reminder-state.json` keyed by session_id.
  *
  * The threshold is a fraction of the session's context window, not a flat
- * number. Nothing records the window — the model id reads the same for a 1M
- * session and a 200k one — so it is taken as 1M until the session proves
- * otherwise: an automatic compaction records how full the context was when
- * it fired, and that is the real ceiling, so the latest one becomes the
- * window. A guess of 200k nags a long-context session from its first hour.
+ * number. Nothing records the window, so it is taken as 1M (warning at 700k).
+ * An auto-compaction's trigger point is not the window: compaction can fire
+ * well short of it, and treating it as the ceiling read a 283k compaction as
+ * "100% full" right after it had emptied the context.
  *
  * Env:
  *   HANDOFF_NUDGE              set to `off` to silence this hook entirely
@@ -65,8 +64,8 @@ async function main() {
 
   const measured = await estimateContextTokens(transcriptPath);
   if (measured === null) return;
-  const { tokens, compactedAt } = measured;
-  const window = Number(process.env.HANDOFF_CONTEXT_WINDOW) || compactedAt || DEFAULT_WINDOW;
+  const tokens = measured;
+  const window = Number(process.env.HANDOFF_CONTEXT_WINDOW) || DEFAULT_WINDOW;
   const fraction = Number(process.env.HANDOFF_CONTEXT_FRACTION) || DEFAULT_FRACTION;
   const threshold =
     Number(process.env.HANDOFF_CONTEXT_THRESHOLD) || Math.round(window * fraction);
@@ -105,9 +104,8 @@ async function main() {
 }
 
 /**
- * The context the last assistant turn carried, and how full the context was
- * when the latest automatic compaction fired, if one has.
- * Returns null if no usage record is found.
+ * The context the last assistant turn since the latest compaction carried.
+ * Returns null if no such usage record is found.
  */
 async function estimateContextTokens(transcriptPath) {
   let raw;
@@ -117,7 +115,6 @@ async function estimateContextTokens(transcriptPath) {
     return null;
   }
   let tokens = null;
-  let compactedAt = null;
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
     let rec;
@@ -127,8 +124,7 @@ async function estimateContextTokens(transcriptPath) {
       continue;
     }
     if (rec?.subtype === 'compact_boundary') {
-      const meta = rec.compactMetadata;
-      if (meta?.trigger === 'auto' && Number(meta.preTokens) > 0) compactedAt = Number(meta.preTokens);
+      tokens = null;
       continue;
     }
     if (rec?.type !== 'assistant') continue;
@@ -139,7 +135,7 @@ async function estimateContextTokens(transcriptPath) {
     const cacheRead = Number(usage.cache_read_input_tokens) || 0;
     tokens = input + cacheCreate + cacheRead;
   }
-  return tokens === null ? null : { tokens, compactedAt };
+  return tokens;
 }
 
 async function loadState() {
