@@ -10,22 +10,20 @@
  * cache_read_input_tokens`. That's the prompt-side context that turn
  * actually consumed; it's the closest proxy for "how full is the window."
  *
- * Throttling: once a session first crosses the threshold we warn, then
- * stay silent for `WARN_COOLDOWN_MS` (15 min) before warning again, even
- * if context keeps growing. State lives in
+ * Throttling: once a session crosses the threshold we warn, then warn again
+ * after `WARN_COOLDOWN_MS` (15 min) or once context has grown another
+ * `WARN_GROWTH` (50k) tokens, whichever comes first. State lives in
  * `$CLAUDE_CONFIG_DIR/context-reminder-state.json` keyed by session_id.
  *
- * The threshold is a fraction of the session's context window, not a flat
- * number. Nothing records the window, so it is taken as 1M (warning at 700k).
- * An auto-compaction's trigger point is not the window: compaction can fire
- * well short of it, and treating it as the ceiling read a 283k compaction as
- * "100% full" right after it had emptied the context.
+ * The threshold is a flat 200k tokens, set by cost rather than by room: every
+ * turn rereads the whole context, so a turn at 700k costs seven times one at
+ * 100k. Measured 2026-11-27 across three days of sessions, turns past 200k
+ * were 75% of interactive spend. Past `URGENT` (300k) the nudge asks for the
+ * handoff at the next stopping point rather than offering it.
  *
  * Env:
  *   HANDOFF_NUDGE              set to `off` to silence this hook entirely
- *   HANDOFF_CONTEXT_WINDOW     the window in tokens, when you know it
- *   HANDOFF_CONTEXT_FRACTION   how full before warning (default 0.7)
- *   HANDOFF_CONTEXT_THRESHOLD  absolute token override; skips the fraction
+ *   HANDOFF_CONTEXT_THRESHOLD  tokens before the first nudge (default 200000)
  *   HANDOFF_HOOK_DEBUG         if set, append parse errors to
  *                              $CLAUDE_CONFIG_DIR/handoff-hook.log
  *
@@ -37,9 +35,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-const DEFAULT_FRACTION = 0.7;
-const DEFAULT_WINDOW = 1_000_000;
+const DEFAULT_THRESHOLD = 200_000;
+const URGENT = 300_000;
 const WARN_COOLDOWN_MS = 15 * 60 * 1000;
+const WARN_GROWTH = 50_000;
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const STATE_PATH = path.join(CONFIG_DIR, 'context-reminder-state.json');
 /** Drop session entries older than this on each write so the file doesn't
@@ -65,33 +64,34 @@ async function main() {
   const measured = await estimateContextTokens(transcriptPath);
   if (measured === null) return;
   const tokens = measured;
-  const window = Number(process.env.HANDOFF_CONTEXT_WINDOW) || DEFAULT_WINDOW;
-  const fraction = Number(process.env.HANDOFF_CONTEXT_FRACTION) || DEFAULT_FRACTION;
-  const threshold =
-    Number(process.env.HANDOFF_CONTEXT_THRESHOLD) || Math.round(window * fraction);
+  const threshold = Number(process.env.HANDOFF_CONTEXT_THRESHOLD) || DEFAULT_THRESHOLD;
   if (tokens < threshold) return;
 
-  // Throttle: don't re-nag within the cooldown window. First crossing
-  // always warns; subsequent ones only after WARN_COOLDOWN_MS elapses.
+  // Throttle: warn on the first crossing, then again after the cooldown or
+  // once context has grown WARN_GROWTH past the last warning.
   const now = Date.now();
   const state = await loadState();
   const last = sessionId ? state[sessionId] : undefined;
-  if (typeof last === 'number' && now - last < WARN_COOLDOWN_MS) return;
+  const lastAt = typeof last === 'number' ? last : last?.at;
+  const lastTokens = typeof last === 'object' && last ? last.tokens : 0;
+  if (typeof lastAt === 'number' && now - lastAt < WARN_COOLDOWN_MS && tokens - lastTokens < WARN_GROWTH) return;
   if (sessionId) {
-    state[sessionId] = now;
+    state[sessionId] = { at: now, tokens };
     await saveState(pruneState(state, now));
   }
 
-  const message =
-    `⚠️ Context is ${Math.round((tokens / window) * 100)}% full ` +
-    `(~${formatThousands(tokens)} of a ${formatThousands(window)} window; warns at ${formatThousands(threshold)}). ` +
-    'If this prompt starts a substantial new chunk of work (a multi-step task, a new feature, a fresh plan) ' +
-    "AND the prior conversation isn't needed to do it, offer a handoff: update the repo's handoff doc, " +
-    'stage $CLAUDE_CONFIG_DIR/handoff/<cwd with "/" replaced by "-">.json with a pointer to it and the ' +
-    'next action (the handoff skill does both), and only then suggest `/clear`. ' +
-    'Never suggest clearing before the handoff is on disk — the fresh session cannot recover what exists ' +
-    'only in this one. For trivial questions, quick follow-ups, status checks, or anything continuing ' +
-    'in-flight work, just answer normally and do NOT mention any of this.';
+  const how =
+    "update the repo's handoff doc and stage $CLAUDE_CONFIG_DIR/handoff/<cwd with \"/\" replaced by \"-\">.json " +
+    'with a pointer to it and the next action (the handoff skill does both), then suggest `/clear`. ' +
+    'Never suggest clearing before the handoff is on disk: the fresh session cannot recover what exists only in this one.';
+  const message = tokens >= URGENT
+    ? `🛑 Context is ~${formatThousands(tokens)} tokens. Every turn rereads all of it, so each now costs about ` +
+      `${(tokens / 100_000).toFixed(0)}× a turn at 100k. Finish the step in hand, then hand off before taking on more: ${how} ` +
+      'Tell the user in one line that you are doing this and why.'
+    : `⚠️ Context is ~${formatThousands(tokens)} tokens (nudges from ${formatThousands(threshold)}). Every turn rereads all of it, ` +
+      'so long sessions cost far more per turn than fresh ones. At the next natural stopping point (a task finished, a ' +
+      `commit made, a wait on a job), hand off: ${how} Don't break off in-flight work to do it; say in one line that you ` +
+      'will hand off at the next stopping point.';
 
   process.stdout.write(
     `${JSON.stringify({
@@ -160,8 +160,9 @@ async function saveState(state) {
 
 function pruneState(state, now) {
   const out = {};
-  for (const [id, ts] of Object.entries(state)) {
-    if (typeof ts === 'number' && now - ts < STATE_PRUNE_MS) out[id] = ts;
+  for (const [id, entry] of Object.entries(state)) {
+    const at = typeof entry === 'number' ? entry : entry?.at;
+    if (typeof at === 'number' && now - at < STATE_PRUNE_MS) out[id] = entry;
   }
   return out;
 }

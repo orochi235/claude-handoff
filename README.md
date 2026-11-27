@@ -39,10 +39,10 @@ two optional strings:
 Both map to fields Claude Code's `SessionStart` hook output already supports. The plugin is a
 convention on top of a native mechanism, not a workaround.
 
-**A `UserPromptSubmit` hook** that tells Claude to offer a handoff once the context window is 70%
-full, then stays quiet for 15 minutes. Nothing records the window, so it assumes 1M and warns at 700k. `HANDOFF_CONTEXT_WINDOW` states the
-window outright, `HANDOFF_CONTEXT_FRACTION` moves the trigger, `HANDOFF_CONTEXT_THRESHOLD` sets an
-absolute token count instead, and `HANDOFF_NUDGE=off` silences it.
+**A `UserPromptSubmit` hook** that tells Claude to hand off at its next stopping point once the context passes
+200k tokens, and to finish the step in hand and hand off past 300k. It nudges again after 15 minutes or another 50k
+tokens. The trigger is cost, not room: every turn rereads the whole context, so a turn at 700k costs seven times one
+at 100k. `HANDOFF_CONTEXT_THRESHOLD` moves the first nudge, and `HANDOFF_NUDGE=off` silences it.
 
 **A statusline badge** (`bin/statusline-handoff.sh`). `⏏` means a handoff is staged, so the next
 clear resumes from it; `⏻` means there is nothing to carry — nothing staged and the tracked tree is
