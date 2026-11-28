@@ -135,7 +135,7 @@ table.cmp tr.mine td { color: var(--hot); }
         <div class="cmp-wrap"><table class="cmp"><thead><tr><th></th><th>Cutoff</th><th>Turns</th><th>Calls</th><th>Per call</th><th>Per turn</th><th>vs best</th><th>vs yours</th></tr></thead><tbody id="cmp"></tbody></table></div>
         <div class="notes">
           <p>A session cut at <i>C</i> runs (<i>C</i> − opening) ÷ growth calls at an average context of (opening + <i>C</i>) ÷ 2. Each call costs cache read × context + cache write × new tokens + output price × output. A handoff adds the parent's calls at context <i>C</i>, the successor's start, and any extra rework, spread over the session's calls.</p>
-          <p>A turn costs calls per turn × a call. It is a fixed multiple, so it shares the blue curve. Every curve's scale runs linearly from the same zero; hover a curve or its legend entry to show its scale, or anywhere on the chart to read every value at that cutoff. In the table, “vs yours” is each cutoff's cost per call as a multiple of your cutoff's.</p>
+          <p>A turn costs calls per turn × a call. It is a fixed multiple, so it shares the blue curve. Every curve's scale runs linearly from the same zero; hover a curve or its legend entry to show its scale, or anywhere on the chart to read every value at that cutoff. In the table, “vs best” and “vs yours” are each cutoff's cost per call above (+) or below (−) the cheapest cutoff's and yours.</p>
           <p>The purple line is one session's whole cost, handoff included: cost per call × calls per session. It climbs with the cutoff because a longer session does more work, so compare cutoffs on the blue curve.</p>
           <p>The dashed line is how many turns, and so calls, a session gets before it hands off at that cutoff.</p>
           <p>The shaded band is every cutoff within 5% of the cheapest. Costs are in input-token equivalents, so they scale with whatever an input token costs on your plan.</p>
@@ -221,6 +221,7 @@ const fmtBig = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : fmtK(v));
 function niceCeil(v) { const p = 10 ** Math.floor(Math.log10(v)); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
 function ticks(top) { const n = 5; return Array.from({ length: n + 1 }, (_, i) => (top * i) / n); }
 
+const pct = (r) => `${r < 0 ? '−' : '+'}${Math.abs(r * 100).toFixed(1)}%`;
 function render() {
   const r = draw(state);
   if (!r) return;
@@ -232,7 +233,7 @@ function render() {
     if (!Number.isFinite(v)) return '';
     const n = (C - state.B) * 1e3 / state.g;
     const tag = C === best[0] ? 'best' : C === state.C ? 'yours' : '';
-    return `<tr class="${tag === 'best' ? 'best' : tag ? 'mine' : ''}"><td>${tag}</td><td>${C}k</td><td>${Math.round(n / state.tc).toLocaleString()}</td><td>${Math.round(n).toLocaleString()}</td><td>${fmtK(v)}</td><td>${cpt > 0 ? fmtBig(v * cpt) : '–'}</td><td>+${((v / best[1] - 1) * 100).toFixed(1)}%</td><td>${Number.isFinite(mine[1]) ? `×${(v / mine[1]).toFixed(2)}` : '–'}</td></tr>`;
+    return `<tr class="${tag === 'best' ? 'best' : tag ? 'mine' : ''}"><td>${tag}</td><td>${C}k</td><td>${Math.round(n / state.tc).toLocaleString()}</td><td>${Math.round(n).toLocaleString()}</td><td>${fmtK(v)}</td><td>${cpt > 0 ? fmtBig(v * cpt) : '–'}</td><td>${pct(v / best[1] - 1)}</td><td>${Number.isFinite(mine[1]) ? pct(v / mine[1] - 1) : '–'}</td></tr>`;
   }).join('');
   el('s-best').textContent = `${best[0]}k`;
   el('s-best-c').textContent = `${fmtK(best[1])} per call`;
