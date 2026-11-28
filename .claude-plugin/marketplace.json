@@ -9,7 +9,7 @@
     {
       "name": "handoff",
       "description": "Carry work across a /clear: stage a handoff before clearing, and the next session in that directory wakes up holding it",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "source": "./",
       "author": {
         "name": "Michael Baker",

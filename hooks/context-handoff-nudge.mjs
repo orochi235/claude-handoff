@@ -15,15 +15,19 @@
  * `WARN_GROWTH` (50k) tokens, whichever comes first. State lives in
  * `$CLAUDE_CONFIG_DIR/context-reminder-state.json` keyed by session_id.
  *
- * The threshold is a flat 200k tokens, set by cost rather than by room: every
- * turn rereads the whole context, so a turn at 700k costs seven times one at
- * 100k. Measured 2026-11-27 across three days of sessions, turns past 200k
- * were 75% of interactive spend. Past `URGENT` (300k) the nudge asks for the
- * handoff at the next stopping point rather than offering it.
+ * Thresholds are set by cost rather than by room: every turn rereads the whole
+ * context, so a turn at 700k costs seven times one at 100k. Three tiers:
+ * - past `GENTLE` (175k, the token-cheapest cutoff measured by
+ *   tools/cutoff/), once per session, Claude is asked to offer a handoff at the
+ *   first stopping point it judges good, without breaking off work;
+ * - past the threshold (250k), a nudge to hand off at the next natural
+ *   stopping point, throttled as below;
+ * - past `URGENT` (300k), finish the step in hand, then hand off.
  *
  * Env:
  *   HANDOFF_NUDGE              set to `off` to silence this hook entirely
- *   HANDOFF_CONTEXT_THRESHOLD  tokens before the first nudge (default 200000)
+ *   HANDOFF_GENTLE_THRESHOLD   tokens before the gentle offer (default 175000)
+ *   HANDOFF_CONTEXT_THRESHOLD  tokens before the nudge (default 250000)
  *   HANDOFF_HOOK_DEBUG         if set, append parse errors to
  *                              $CLAUDE_CONFIG_DIR/handoff-hook.log
  *
@@ -35,7 +39,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-const DEFAULT_THRESHOLD = 200_000;
+const DEFAULT_GENTLE = 175_000;
+const DEFAULT_THRESHOLD = 250_000;
 const URGENT = 300_000;
 const WARN_COOLDOWN_MS = 15 * 60 * 1000;
 const WARN_GROWTH = 50_000;
@@ -65,18 +70,33 @@ async function main() {
   if (measured === null) return;
   const tokens = measured;
   const threshold = Number(process.env.HANDOFF_CONTEXT_THRESHOLD) || DEFAULT_THRESHOLD;
-  if (tokens < threshold) return;
+  const gentle = Number(process.env.HANDOFF_GENTLE_THRESHOLD) || DEFAULT_GENTLE;
+  if (tokens < Math.min(gentle, threshold)) return;
 
-  // Throttle: warn on the first crossing, then again after the cooldown or
-  // once context has grown WARN_GROWTH past the last warning.
   const now = Date.now();
   const state = await loadState();
   const last = sessionId ? state[sessionId] : undefined;
-  const lastAt = typeof last === 'number' ? last : last?.at;
-  const lastTokens = typeof last === 'object' && last ? last.tokens : 0;
-  if (typeof lastAt === 'number' && now - lastAt < WARN_COOLDOWN_MS && tokens - lastTokens < WARN_GROWTH) return;
+  const prior = typeof last === 'object' && last ? last : typeof last === 'number' ? { at: last } : {};
+
+  if (tokens < threshold) {
+    // The gentle offer comes once per session; without a session id it can't be kept to once.
+    if (!sessionId || prior.gentleAt) return;
+    state[sessionId] = { ...prior, gentleAt: now };
+    await saveState(pruneState(state, now));
+    emit(
+      `🌱 Context is ~${formatThousands(tokens)} tokens, past ${formatThousands(gentle)}, where a handoff costs ` +
+        'fewest tokens per turn. No need to stop now: keep going, and at the first good stopping point you judge ' +
+        '(a task finished, a commit made, a wait on a job), offer the user a handoff in one line. If they agree, ' +
+        "update the repo's handoff doc and stage the resume file (the handoff skill does both), then suggest `/clear`.",
+    );
+    return;
+  }
+
+  // Throttle: warn on the first crossing, then again after the cooldown or
+  // once context has grown WARN_GROWTH past the last warning.
+  if (typeof prior.at === 'number' && now - prior.at < WARN_COOLDOWN_MS && tokens - (prior.tokens ?? 0) < WARN_GROWTH) return;
   if (sessionId) {
-    state[sessionId] = { at: now, tokens };
+    state[sessionId] = { ...prior, at: now, tokens };
     await saveState(pruneState(state, now));
   }
 
@@ -93,6 +113,10 @@ async function main() {
       `commit made, a wait on a job), hand off: ${how} Don't break off in-flight work to do it; say in one line that you ` +
       'will hand off at the next stopping point.';
 
+  emit(message);
+}
+
+function emit(message) {
   process.stdout.write(
     `${JSON.stringify({
       hookSpecificOutput: {
@@ -161,8 +185,8 @@ async function saveState(state) {
 function pruneState(state, now) {
   const out = {};
   for (const [id, entry] of Object.entries(state)) {
-    const at = typeof entry === 'number' ? entry : entry?.at;
-    if (typeof at === 'number' && now - at < STATE_PRUNE_MS) out[id] = entry;
+    const at = typeof entry === 'number' ? entry : Math.max(entry?.at ?? 0, entry?.gentleAt ?? 0);
+    if (now - at < STATE_PRUNE_MS) out[id] = entry;
   }
   return out;
 }

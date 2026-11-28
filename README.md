@@ -39,10 +39,13 @@ two optional strings:
 Both map to fields Claude Code's `SessionStart` hook output already supports. The plugin is a
 convention on top of a native mechanism, not a workaround.
 
-**A `UserPromptSubmit` hook** that tells Claude to hand off at its next stopping point once the context passes
-200k tokens, and to finish the step in hand and hand off past 300k. It nudges again after 15 minutes or another 50k
-tokens. The trigger is cost, not room: every turn rereads the whole context, so a turn at 700k costs seven times one
-at 100k. `HANDOFF_CONTEXT_THRESHOLD` moves the first nudge, and `HANDOFF_NUDGE=off` silences it.
+**A `UserPromptSubmit` hook** with three tiers. Past 175k tokens, the token-cheapest place to hand off (measured in
+`tools/cutoff/`), it asks Claude once per session to offer a handoff at the first stopping point it judges good,
+without breaking off work. Past 250k it tells Claude to hand off at its next stopping point, and again after 15
+minutes or another 50k tokens; past 300k, to finish the step in hand and hand off. The trigger is cost, not room:
+every turn rereads the whole context, so a turn at 700k costs seven times one at 100k.
+`HANDOFF_GENTLE_THRESHOLD` moves the gentle offer, `HANDOFF_CONTEXT_THRESHOLD` the nudge, and `HANDOFF_NUDGE=off`
+silences it.
 
 **A statusline badge** (`bin/statusline-handoff.sh`). `⏏` means a handoff is staged, so the next
 clear resumes from it; `⏻` means there is nothing to carry — nothing staged and the tracked tree is
