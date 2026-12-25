@@ -26,17 +26,20 @@ already uses, then stages a small JSON pointer.
 **A `SessionStart` hook** that reads that pointer, hands its contents to the new session, and
 deletes it. Delivery happens once; a handoff is never replayed.
 
-The staged file lives at `$CLAUDE_CONFIG_DIR/handoff/<cwd-with-slashes-as-dashes>.json` and holds
-two optional strings:
+The staged file lives at `$CLAUDE_CONFIG_DIR/handoff/<cwd-with-slashes-as-dashes>.json`, or under a
+hash of the directory's path when another directory already has that name. `bin/stage-handoff.mjs`
+writes it. It records which directory it is for, so a session anywhere else leaves it alone, and
+holds two strings, either of which can be left out:
 
 ```json
 {
+  "cwd": "/Users/ada/src/widget",
   "additionalContext": "Injected as context in the new session.",
   "initialUserMessage": "Delivered as if the user typed it, so the successor starts working."
 }
 ```
 
-Both map to fields Claude Code's `SessionStart` hook output already supports. The plugin is a
+The two strings map to fields Claude Code's `SessionStart` hook output already supports. The plugin is a
 convention on top of a native mechanism, not a workaround.
 
 **A `UserPromptSubmit` hook** with three tiers. Past 175k tokens, the token-cheapest place to hand off (measured in
@@ -73,4 +76,4 @@ the document into the repo where the work lives.
 
 MIT licensed.
 
-Run `hooks/handoff-resume.test.sh` to prove the hook against a scratch config dir.
+Run each `hooks/*.test.sh` to prove the hooks, the writer, and the badge against a scratch config dir.

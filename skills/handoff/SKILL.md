@@ -36,25 +36,29 @@ recomputes it — `git log --oneline @{u}..HEAD` beats any number you could writ
 
 ## 2. Stage the resume file
 
-```
-$CLAUDE_CONFIG_DIR/handoff/<cwd with / replaced by ->.json
-```
+Give the plugin's writer the directory the next session will start in, normally the one this
+session started in, and the handoff on stdin:
 
-Only `/` becomes `-`; a dot stays a dot. Copying the name of the session's `projects/`
-directory instead gets it wrong on every worktree — that naming collapses `.` as well, so
-`.claude-worktrees` appears there as `-claude-worktrees`.
-
-`$CLAUDE_CONFIG_DIR` defaults to `~/.claude`. For a session in `/Users/ada/src/widget` that is
-`~/.claude/handoff/-Users-ada-src-widget.json`, holding:
-
-```json
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/bin/stage-handoff.mjs" /Users/ada/src/widget <<'JSON'
 {
   "additionalContext": "Points at the handoff doc and names the branch.",
   "initialUserMessage": "The first thing the next session should do."
 }
+JSON
 ```
 
-Both fields are optional and both are plain text. `additionalContext` is injected as context;
+It prints the file it staged. Let it choose the name: two directories can share the obvious one, and
+it records which directory the handoff is for, so that no other directory's session is given it.
+
+If the command cannot run, write the file yourself. It is
+`$CLAUDE_CONFIG_DIR/handoff/<directory with / replaced by ->.json`, where `$CLAUDE_CONFIG_DIR`
+defaults to `~/.claude`, so `~/.claude/handoff/-Users-ada-src-widget.json` here. Only `/` becomes
+`-`; a dot stays a dot. Add the directory's real path, with symlinks resolved, as a third field,
+`"cwd"`. If that file is there already with a different `cwd`, it is another directory's: leave it,
+and say that this handoff is in the doc but not staged.
+
+Either field can be left out, and both are plain text. `additionalContext` is injected as context;
 `initialUserMessage` is delivered as if the user had typed it, so the successor starts working
 rather than waiting.
 

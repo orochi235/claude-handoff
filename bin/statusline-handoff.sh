@@ -18,11 +18,24 @@ cwd=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // ""' 2>/dev
 [ -z "$cwd" ] && cwd="$PWD"
 
 # --- the badges ---
-# Slug is slashes-only, matching handoff-resume.mjs. (Note it is NOT the
+# These are the rules of hooks/staged-files.mjs. A staged file is named by the
+# cwd with its slashes as dashes, or by a hash when another directory has that
+# name, and records the directory it is for. One that records none was staged by
+# 0.4.0 or earlier and goes by its name alone. (That name is NOT the
 # slashes-and-dots rule Claude Code uses for transcript paths.)
 handoff=""
-hf="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/handoff/$(printf '%s' "$cwd" | tr '/' '-').json"
-[ -f "$hf" ] && handoff=" ${DIM}⏏${RESET}"
+staging="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/handoff"
+here=$(cd "$cwd" 2>/dev/null && pwd -P) || here="$cwd"
+slug() { printf '%s' "$1" | tr '/' '-'; }
+for hf in "$staging/$(slug "$cwd").json" "$staging/$(slug "$here").json" "$staging"/[0-9a-f]*.json; do
+  [ -f "$hf" ] || continue
+  owner=$(jq -r '.cwd // ""' "$hf" 2>/dev/null)
+  case "$hf" in "$staging"/-*) owner=${owner:-$here} ;; esac
+  if [ "$owner" = "$here" ]; then
+    handoff=" ${DIM}⏏${RESET}"
+    break
+  fi
+done
 
 # Untracked files are ignored: scratch is normal, and counting it keeps ⏻ dark.
 ready=""

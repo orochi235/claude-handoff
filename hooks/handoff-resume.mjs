@@ -2,12 +2,10 @@
 /**
  * SessionStart hook — seeds a fresh session with a handoff the previous one staged.
  *
- * Convention: the outgoing session writes
- *   $CLAUDE_CONFIG_DIR/handoff/<cwd-slug>.json   (~/.claude when unset)
- * with shape { initialUserMessage?: string, additionalContext?: string }.
- * cwd-slug is the cwd with `/` replaced by `-`. Claude Code's own projects/ directory collapses
- * `.` to `-` as well, and a writer copying that naming stages a name the plain rule never finds,
- * so both spellings are read: the newer is delivered and an older one beside it is dropped.
+ * The outgoing session stages a JSON file of { cwd, initialUserMessage?, additionalContext? } under
+ * $CLAUDE_CONFIG_DIR/handoff (~/.claude when unset); staged-files.mjs says what it is named. A file
+ * that says it is for another directory is left for that directory's session. Of several for this
+ * one, the newest is delivered and the older ones are dropped.
  *
  * This hook claims that file by renaming it, so two sessions starting at once cannot both deliver
  * it, emits its contents as SessionStart hook output, and deletes the claim once the output is
@@ -15,17 +13,12 @@
  * never replayed.
  */
 import { readFile, rename, stat, unlink } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import path from 'node:path';
+import { candidateFiles, isFor, resolveDir, stagedFor } from './staged-files.mjs';
 
 async function readStdin() {
   const chunks = [];
   for await (const c of process.stdin) chunks.push(c);
   return Buffer.concat(chunks).toString('utf8');
-}
-
-function cwdSlugs(cwd) {
-  return [...new Set([cwd.replace(/\//g, '-'), cwd.replace(/[/.]/g, '-')])];
 }
 
 async function main() {
@@ -34,11 +27,11 @@ async function main() {
     payload = JSON.parse((await readStdin()) || '{}');
   } catch {}
   const cwd = payload.cwd || process.cwd();
-  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude');
-  const files = cwdSlugs(cwd).map((slug) => path.join(configDir, 'handoff', `${slug}.json`));
+  const resolved = await resolveDir(cwd);
 
   const staged = [];
-  for (const file of files) {
+  for (const file of await candidateFiles(cwd)) {
+    if ((await stagedFor(file, resolved)) === 'another') continue;
     try {
       staged.push({ file, mtime: (await stat(file)).mtimeMs });
     } catch {}
@@ -70,6 +63,11 @@ async function main() {
     } catch {
       await unlink(claimed.claim).catch(() => {});
       return; // a file we cannot parse is a file we cannot deliver
+    }
+
+    if (!isFor(data, resolved)) {
+      await restore(claimed); // staged by another directory since it was looked at
+      return;
     }
 
     const out = { hookEventName: 'SessionStart' };

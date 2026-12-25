@@ -1,11 +1,11 @@
 # TODO
 
-## Staged handoff names can collide
+## Name every staged handoff by its hash
 
-`cwdSlugs` (`hooks/handoff-resume.mjs`) names a staged handoff by its cwd with `/`, and in the
-second spelling `.` too, turned into `-`. Different directories can share a name: `/a/b-c` and
-`/a-b/c` both become `-a-b-c`, and `/a/.b` meets `/a/-b` in the dotted spelling. A handoff staged
-in one is then delivered to a session in the other. The skill (`skills/`) and the statusline badge
-(`bin/statusline-handoff.sh`) compute the same name, so a fix changes all three together: name the
-file by a hash of the resolved cwd, record the cwd inside it and check it before delivering, and
-keep reading the old names for a release. (filed 2026-11-15 from automated review)
+`bin/stage-handoff.mjs` uses the hash of a directory's path only when another directory already
+holds its slug, because 0.4.0 and earlier read nothing but the slug, and a session keeps the hook it
+started with when the plugin is updated under it. Under those old versions the second of two
+colliding directories still gets nothing, or the other's handoff. Once no session is left on them:
+always write the hash name, stop reading the slugs in `hooks/staged-files.mjs` and
+`bin/statusline-handoff.sh`, and delete `hooks/fixtures/handoff-resume-0.4.0.mjs` with the tests
+that use it.
