@@ -45,3 +45,15 @@ test('sessionCost averages only the sessions its other figures count', () => {
   }, { headless: 'sdk-cli' });
   assert.deepEqual(sessionShape(root), { sessions: 1, baseK: 2, growthPerCall: 1000, writePerCall: 2000, outPerCall: 500 });
 });
+
+test('reorientCost credits a tool to the call that ran it, not the latest one', () => {
+  const root = transcripts({
+    s: [
+      call('a', usage(0, 1000, 0)),
+      call('b', usage(0, 1000, 0)),
+      call('a', usage(0, 1000, 0), [['Edit']]),
+      ...calls(5, () => usage(0, 1000, 0)),
+    ],
+  });
+  assert.equal(records('reorientCost.mjs', root)[0].editCalls, 1);
+});

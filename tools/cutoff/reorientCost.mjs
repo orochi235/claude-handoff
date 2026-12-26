@@ -22,7 +22,7 @@ for (const p of readdirSync(root)) {
   if (!statSync(dir).isDirectory()) continue;
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.jsonl'))) {
     let entry = null, start = null, opening = '', handoffAt = -1;
-    const calls = []; const seen = new Set();
+    const calls = []; const seen = new Map();
     for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
       if (!line) continue;
       if (entry === null) { const m = /"entrypoint":"([^"]*)"/.exec(line); if (m) entry = m[1]; }
@@ -32,9 +32,9 @@ for (const p of readdirSync(root)) {
       if (r.type !== 'assistant' || !r.message?.usage) continue;
       const id = r.message.id;
       const tools = (r.message.content ?? []).filter((c) => c.type === 'tool_use');
-      if (seen.has(id)) { calls.at(-1).tools.push(...tools); continue; }
-      seen.add(id); start ??= r.timestamp;
-      calls.push({ cost: costOf(r.message.usage), ctx: (r.message.usage.input_tokens ?? 0) + (r.message.usage.cache_read_input_tokens ?? 0) + (r.message.usage.cache_creation_input_tokens ?? 0), tools: [...tools] });
+      if (seen.has(id)) { seen.get(id).push(...tools); continue; }
+      seen.set(id, tools); start ??= r.timestamp;
+      calls.push({ cost: costOf(r.message.usage), ctx: (r.message.usage.input_tokens ?? 0) + (r.message.usage.cache_read_input_tokens ?? 0) + (r.message.usage.cache_creation_input_tokens ?? 0), tools });
     }
     if (entry !== 'cli' || calls.length < 5 || start < since) continue;
     const firstIdx = (pred) => calls.findIndex((c) => c.tools.some(pred));
