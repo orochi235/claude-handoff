@@ -1,9 +1,10 @@
 // Calls and cost per user turn in interactive sessions, measured directly, and the token mix behind a call's cost.
 // A turn is one message the person typed (not a tool result, hook, command wrapper or baton prompt).
-// Cost in input-token equivalents: input 1, cache read 0.1, 5-minute cache write 1.25, 1-hour write 2, output 5.
+// Costs are in input-token equivalents, by weights.mjs.
 // Usage: node turnCost.mjs [projectsRoot] [since] [--out records.jsonl]
 import { writeFileSync } from 'node:fs';
 import { readSessions, SINCE, TRANSCRIPTS } from './sessions.mjs';
+import { pricesOf, tokensOf, total } from './weights.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('-h') || args.includes('--help')) { console.log('usage: node turnCost.mjs [projectsRoot] [since] [--out records.jsonl]'); process.exit(0); }
@@ -28,16 +29,9 @@ for (const { file, start, calls, events } of readSessions(root, since)) {
   const turns = events.filter((e) => isTurn(e.record)).length;
   if (turns < 3) continue;
   const t = { input: 0, read: 0, w5: 0, w1h: 0, wUnsplit: 0, out: 0 };
-  for (const { usage: u } of calls) {
-    t.input += u.input_tokens ?? 0; t.read += u.cache_read_input_tokens ?? 0; t.out += u.output_tokens ?? 0;
-    const cc = u.cache_creation;
-    if (cc && (cc.ephemeral_5m_input_tokens != null || cc.ephemeral_1h_input_tokens != null)) {
-      t.w5 += cc.ephemeral_5m_input_tokens ?? 0; t.w1h += cc.ephemeral_1h_input_tokens ?? 0;
-    } else t.wUnsplit += u.cache_creation_input_tokens ?? 0;
-  }
-  const parts = { input: t.input, read: 0.1 * t.read, w5: 1.25 * t.w5, w1h: 2 * (t.w1h + t.wUnsplit), out: 5 * t.out };
-  const cost = Object.values(parts).reduce((a, b) => a + b, 0);
-  records.push({ file, start, turns, calls: calls.length, ...t, cost: Math.round(cost), parts });
+  for (const { usage } of calls) for (const [kind, n] of Object.entries(tokensOf(usage))) t[kind] += n;
+  const parts = pricesOf(t);
+  records.push({ file, start, turns, calls: calls.length, ...t, cost: Math.round(total(parts)), parts });
 }
 if (out) writeFileSync(out, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
 
