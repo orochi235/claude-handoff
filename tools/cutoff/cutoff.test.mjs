@@ -57,3 +57,14 @@ test('reorientCost credits a tool to the call that ran it, not the latest one', 
   });
   assert.equal(records('reorientCost.mjs', root)[0].editCalls, 1);
 });
+
+test('every script leaves out a session with no date', () => {
+  const root = transcripts({
+    dated: [user('one'), user('two'), user('three'), ...calls(30, () => usage(0, 2000, 500))],
+    undated: [user('one'), user('two'), user('three'), ...calls(30, () => usage(0, 4000, 500), null)],
+  });
+  assert.equal(sessionShape(root).sessions, 1);
+  assert.equal(records('reorientCost.mjs', root).length, 1);
+  assert.equal(records('turnCost.mjs', root, '--out').length, 1);
+  assert.match(run('callMix.mjs', root), /^1 sessions/);
+});

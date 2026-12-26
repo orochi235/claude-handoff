@@ -36,7 +36,7 @@ for (const p of readdirSync(root)) {
       seen.set(id, tools); start ??= r.timestamp;
       calls.push({ cost: costOf(r.message.usage), ctx: (r.message.usage.input_tokens ?? 0) + (r.message.usage.cache_read_input_tokens ?? 0) + (r.message.usage.cache_creation_input_tokens ?? 0), tools });
     }
-    if (entry !== 'cli' || calls.length < 5 || start < since) continue;
+    if (entry !== 'cli' || calls.length < 5 || !start || start < since) continue;
     const firstIdx = (pred) => calls.findIndex((c) => c.tools.some(pred));
     const sum = (a, b) => calls.slice(a, b).reduce((s, c) => s + c.cost, 0);
     const opensOnHandoff = /baton\.mjs ack|HANDOFF\.md|Handoff: \//.test(opening);

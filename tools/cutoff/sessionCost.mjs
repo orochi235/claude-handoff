@@ -23,7 +23,7 @@ for (const p of readdirSync(root)) {
       ctx.push((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0));
       written.push((u.cache_creation_input_tokens ?? 0) + (u.input_tokens ?? 0)); output.push(u.output_tokens ?? 0);
     }
-    if (entry !== 'cli' || ctx.length < 30 || start < since) continue;
+    if (entry !== 'cli' || ctx.length < 30 || !start || start < since) continue;
     firsts.push(ctx[0]); writes.push(...written); outs.push(...output);
     // Growth per call, ignoring drops where a compact reset the context.
     const peakAt = ctx.indexOf(Math.max(...ctx));
