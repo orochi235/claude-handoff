@@ -12,7 +12,8 @@ the scripts below. It is published as a private Claude artifact, "Handoff Point"
 
 Every script reads Claude Code transcripts under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`), takes
 interactive (`cli`) sessions since a date (default `2026-10-01`), and prices tokens in input-token equivalents:
-cache read 0.1, 5-minute cache write 1.25, 1-hour write 2, output 5. Pass `-h` for usage.
+cache read 0.1, 5-minute cache write 1.25, 1-hour write 2, output 5. Pass `-h` for usage. `sessions.mjs` reads the
+transcripts for all of them.
 
 | Script | Measures | Page default it sets |
 |---|---|---|
