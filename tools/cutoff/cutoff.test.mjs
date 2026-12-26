@@ -68,3 +68,24 @@ test('every script leaves out a session with no date', () => {
   assert.equal(records('turnCost.mjs', root, '--out').length, 1);
   assert.match(run('callMix.mjs', root), /^1 sessions/);
 });
+
+const shortLived = (write) => ({ cache_creation: { ephemeral_5m_input_tokens: write, ephemeral_1h_input_tokens: 0 } });
+
+test('reorientCost prices a cache write by its lifetime', () => {
+  const costToEdit = (more) => {
+    const root = transcripts({ s: [call('edit', usage(0, 1000, 0, more), [['Edit']]), ...calls(5, () => usage(0, 0, 0))] });
+    return records('reorientCost.mjs', root)[0].editCost;
+  };
+  assert.equal(costToEdit(shortLived(1000)), 1250);
+  assert.equal(costToEdit({}), 2000);
+});
+
+test('sessionCost prices new tokens by kind and lifetime', () => {
+  const costAt100k = (each) => {
+    const root = transcripts({ s: calls(31, (i) => each(10000 + 1000 * i)) });
+    return Number(/^ 100 +(\S+)/m.exec(run('sessionCost.mjs', root))[1]);
+  };
+  const longLived = costAt100k((read) => usage(read, 4000, 0));
+  assert.equal(costAt100k((read) => usage(read, 4000, 0, shortLived(4000))) < longLived, true);
+  assert.equal(costAt100k((read) => usage(read, 0, 0, { input_tokens: 4000 })) < longLived, true);
+});

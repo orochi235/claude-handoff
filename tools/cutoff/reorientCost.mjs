@@ -2,9 +2,10 @@
 // - successor: sessions that open on a handoff (a baton prompt or a staged handoff); calls and cost until its ack
 //   (baton) and until its first edit (Edit/Write/NotebookEdit, or a Bash that commits);
 // - parent: calls and cost from its handoff or pass-the-baton skill call to its last call.
-// Cost per call in input-token equivalents: input 1, cache read 0.1, cache write 2 (1-hour), output 5.
+// Costs are in input-token equivalents, by weights.mjs.
 import { writeFileSync } from 'node:fs';
 import { contextOf, readSessions, SINCE, TRANSCRIPTS } from './sessions.mjs';
+import { pricesOf, tokensOf, total } from './weights.mjs';
 if (process.argv.slice(2).some((a) => a === '-h' || a === '--help')) { console.log('usage: node reorientCost.mjs [projectsRoot] [since] [records.jsonl]'); process.exit(0); }
 if (process.argv.slice(2).some((a) => a.startsWith('-'))) { console.error('unknown flag; usage: node reorientCost.mjs [projectsRoot] [since] [records.jsonl]'); process.exit(2); }
 
@@ -13,7 +14,6 @@ const since = process.argv[3] ?? SINCE;
 const out = process.argv[4];
 const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const HANDOFF_SKILLS = /^(handoff(:handoff)?|pass-the-baton)$/;
-const costOf = (u) => (u.input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0) + 2 * (u.cache_creation_input_tokens ?? 0) + 5 * (u.output_tokens ?? 0);
 
 const records = [];
 for (const { file, start, calls: used, events } of readSessions(root, since, { minCalls: 5 })) {
@@ -23,7 +23,7 @@ for (const { file, start, calls: used, events } of readSessions(root, since, { m
     if (opening.length < 20000) opening += ` ${line.slice(0, 4000)}`;
     if (opensCall) break;
   }
-  const calls = used.map(({ usage, tools }) => ({ cost: costOf(usage), ctx: contextOf(usage), tools }));
+  const calls = used.map(({ usage, tools }) => ({ cost: total(pricesOf(tokensOf(usage))), ctx: contextOf(usage), tools }));
   const firstIdx = (pred) => calls.findIndex((c) => c.tools.some(pred));
   const sum = (a, b) => calls.slice(a, b).reduce((s, c) => s + c.cost, 0);
   const opensOnHandoff = /baton\.mjs ack|HANDOFF\.md|Handoff: \//.test(opening);
