@@ -1,7 +1,7 @@
 // Runs the measuring scripts on made-up transcripts. Run with: node --test tools/cutoff/*.test.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -88,4 +88,16 @@ test('sessionCost prices new tokens by kind and lifetime', () => {
   const longLived = costAt100k((read) => usage(read, 4000, 0));
   assert.equal(costAt100k((read) => usage(read, 4000, 0, shortLived(4000))) < longLived, true);
   assert.equal(costAt100k((read) => usage(read, 0, 0, { input_tokens: 4000 })) < longLived, true);
+});
+
+test("parentEff prices a call by the page's defaults", () => {
+  const file = join(scratch, 'parents.jsonl');
+  writeFileSync(file, `${JSON.stringify({ parentCalls: 10, parentCost: 70000, parentCtx: 100000 })}\n`);
+  assert.match(run('parentEff.mjs', file), /^n 1 .* median \d+\.\d /);
+
+  const copy = join(scratch, 'page');
+  mkdirSync(copy);
+  copyFileSync(join(import.meta.dirname, 'parentEff.mjs'), join(copy, 'parentEff.mjs'));
+  writeFileSync(join(copy, 'handoff-point.html'), 'const MEASURED = { B: 1, w: 1000, o: 100, pr: 0.2, pw: 10, po: 50 };');
+  assert.match(execFileSync(process.execPath, [join(copy, 'parentEff.mjs'), file], { encoding: 'utf8' }), /^n 1 .* median 2\.0 .*\na parent call costs 0\.20x/);
 });

@@ -1,8 +1,12 @@
-// Each parent's handoff cost as calls at its handoff context, priced like the page: 0.1 read, 1.8 write, 5 output.
+// Each parent's handoff cost as calls at its handoff context, priced as handoff-point.html prices a call
+// at its defaults.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 if (process.argv.slice(2).some((a) => a === '-h' || a === '--help')) { console.log('usage: node parentEff.mjs <records.jsonl from reorientCost.mjs>'); process.exit(0); }
 if (process.argv.slice(2).some((a) => a.startsWith('-'))) { console.error('unknown flag; usage: node parentEff.mjs <records.jsonl from reorientCost.mjs>'); process.exit(2); }
-const call = (ctx) => 0.1 * ctx + 1.8 * 2906 + 5 * 609;
+const literal = /const MEASURED = (\{.*?\});/.exec(readFileSync(join(import.meta.dirname, 'handoff-point.html'), 'utf8'))[1];
+const page = JSON.parse(literal.replace(/(\w+):/g, '"$1":'));
+const call = (ctx) => page.pr * ctx + page.pw * page.w + page.po * page.o;
 const xs = readFileSync(process.argv[2], 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.parentCost != null);
 const eff = xs.map((r) => r.parentCost / call(r.parentCtx)).sort((a, b) => a - b);
 const q = (p) => eff[Math.floor(p * (eff.length - 1))];

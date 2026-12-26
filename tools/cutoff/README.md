@@ -13,7 +13,8 @@ the scripts below. It is published as a private Claude artifact, "Handoff Point"
 Every script reads Claude Code transcripts under `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`), takes
 interactive (`cli`) sessions since a date (default `2026-10-01`), and prices tokens in input-token equivalents:
 cache read 0.1, 5-minute cache write 1.25, 1-hour write 2, output 5. Pass `-h` for usage. `sessions.mjs` reads the
-transcripts for all of them.
+transcripts for all of them, and `weights.mjs` holds the prices. `parentEff.mjs` alone reads another script's records
+and prices a call by the page's defaults, so run it again after changing them.
 
 | Script | Measures | Page default it sets |
 |---|---|---|
@@ -26,6 +27,10 @@ transcripts for all of them.
 Raw per-session records (`--out` or the records argument) are a few hundred lines; write them to a temp directory.
 
 ## Findings (2026-11-28, one work account, 287–341 sessions, 38 handoffs)
+
+These and the page's defaults predate three corrections: `sessionCost.mjs` averaged new tokens and output over sessions
+it should have left out, `reorientCost.mjs` priced 5-minute cache writes as 1-hour ones, and it could credit a tool to
+the wrong call. They need measuring again.
 
 - The cheapest cutoff at the measured defaults is 175k, about 491k tokens per turn; 300k costs 12.6% more per turn,
   500k 44.8% more.
