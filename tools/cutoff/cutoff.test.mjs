@@ -1,0 +1,47 @@
+// Runs the measuring scripts on made-up transcripts. Run with: node --test tools/cutoff/*.test.mjs
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+
+const scratch = mkdtempSync(join(tmpdir(), 'cutoff-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+const run = (script, ...args) => execFileSync(process.execPath, [join(import.meta.dirname, script), ...args], { encoding: 'utf8' });
+
+const user = (text, more = {}) => ({ type: 'user', message: { role: 'user', content: text }, ...more });
+const call = (id, usage, tools = [], timestamp = '2026-11-01T00:00:00Z') => ({
+  type: 'assistant', timestamp,
+  message: { id, usage, content: tools.map(([name, input = {}]) => ({ type: 'tool_use', name, input })) },
+});
+const calls = (n, usage, timestamp) => Array.from({ length: n }, (_, i) => call(`m${i}`, usage(i), [], timestamp));
+const usage = (read, write, out, more = {}) => ({ input_tokens: 0, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens: out, ...more });
+
+/** A projects root holding these sessions, each a name and its records. */
+function transcripts(sessions, entrypoint = {}) {
+  const root = mkdtempSync(join(scratch, 'root-'));
+  mkdirSync(join(root, 'p'));
+  for (const [name, records] of Object.entries(sessions)) {
+    const lines = [{ type: 'system', entrypoint: entrypoint[name] ?? 'cli' }, ...records].map((r) => JSON.stringify(r));
+    writeFileSync(join(root, 'p', `${name}.jsonl`), `${lines.join('\n')}\n`);
+  }
+  return root;
+}
+const records = (script, root, ...flag) => {
+  const out = join(scratch, 'records.jsonl');
+  run(script, root, '2026-10-01', ...flag, out);
+  return readFileSync(out, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+};
+const sessionShape = (root) => JSON.parse(run('sessionCost.mjs', root).split('\n')[0]);
+
+test('sessionCost averages only the sessions its other figures count', () => {
+  const root = transcripts({
+    counted: calls(30, (i) => usage(1000 * i, 2000, 500)),
+    headless: calls(30, () => usage(0, 90000, 9000)),
+    short: calls(5, () => usage(0, 90000, 9000)),
+    old: calls(30, () => usage(0, 90000, 9000), '2026-09-01T00:00:00Z'),
+  }, { headless: 'sdk-cli' });
+  assert.deepEqual(sessionShape(root), { sessions: 1, baseK: 2, growthPerCall: 1000, writePerCall: 2000, outPerCall: 500 });
+});

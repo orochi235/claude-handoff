@@ -13,7 +13,7 @@ for (const p of readdirSync(root)) {
   const dir = join(root, p);
   if (!statSync(dir).isDirectory()) continue;
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.jsonl'))) {
-    let entry = null; const ctx = []; const seen = new Set(); let start = null;
+    let entry = null; const ctx = [], written = [], output = []; const seen = new Set(); let start = null;
     for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
       if (entry === null) { const m = /"entrypoint":"([^"]*)"/.exec(line); if (m) entry = m[1]; }
       if (!line.includes('"usage"')) continue;
@@ -21,10 +21,10 @@ for (const p of readdirSync(root)) {
       const u = r.message?.usage; if (!u || r.type !== 'assistant' || seen.has(r.message.id)) continue;
       seen.add(r.message.id); start ??= r.timestamp;
       ctx.push((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0));
-      writes.push((u.cache_creation_input_tokens ?? 0) + (u.input_tokens ?? 0)); outs.push(u.output_tokens ?? 0);
+      written.push((u.cache_creation_input_tokens ?? 0) + (u.input_tokens ?? 0)); output.push(u.output_tokens ?? 0);
     }
     if (entry !== 'cli' || ctx.length < 30 || start < since) continue;
-    firsts.push(ctx[0]);
+    firsts.push(ctx[0]); writes.push(...written); outs.push(...output);
     // Growth per call, ignoring drops where a compact reset the context.
     const peakAt = ctx.indexOf(Math.max(...ctx));
     if (peakAt > 20) slopes.push((ctx[peakAt] - ctx[0]) / peakAt);
