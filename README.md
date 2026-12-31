@@ -76,4 +76,5 @@ the document into the repo where the work lives.
 
 MIT licensed.
 
-Run each `hooks/*.test.sh` to prove the hooks, the writer, and the badge against a scratch config dir.
+Run each `hooks/*.test.sh` to prove the hooks, the writer, and the badge against a scratch config dir, and
+`node --test tools/cutoff/*.test.mjs` to prove the measuring scripts on made-up transcripts.
